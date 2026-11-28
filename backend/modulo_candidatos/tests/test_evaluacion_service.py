@@ -577,7 +577,7 @@ def test_experiencia_minima_cero_es_un_requisito_que_siempre_cumple():
 # Sobrecalificación: cumple (el nivel es un mínimo), pero queda un aviso.
 def test_nivel_superior_cumple_con_aviso_de_sobrecalificado():
     solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Civil", "Universitario")]}
-    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo"}})
+    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo", "titulos_aceptados": ["Ingeniería civil"]}})
     assert resultado["cumple"] is True
     assert resultado["detalle"]["estudios"]["cumple"] is True
     aviso = resultado["detalle"]["estudios"]["aviso"]
@@ -587,7 +587,7 @@ def test_nivel_superior_cumple_con_aviso_de_sobrecalificado():
 
 def test_nivel_exacto_no_tiene_aviso():
     solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Tecnología en obras civiles", "Tecnólogo")]}
-    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo"}})
+    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo", "titulos_aceptados": ["obras civiles"]}})
     assert resultado["detalle"]["estudios"]["aviso"] is None
     assert resultado["avisos"] == []
 
@@ -597,7 +597,7 @@ def test_estudio_superior_sin_graduar_no_cuenta_como_sobrecalificado():
         _estudio("Tecnología en obras civiles", "Tecnólogo"),
         _estudio("Ingeniería Civil", "Universitario", graduado="no"),
     ]}
-    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo", "graduado_requerido": True}})
+    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Tecnólogo", "graduado_requerido": True, "titulos_aceptados": ["obras civiles"]}})
     assert resultado["detalle"]["estudios"]["aviso"] is None
 
 
@@ -608,3 +608,25 @@ def test_la_api_conserva_el_aviso_de_sobrecalificado():
     salida = EvaluacionOut.model_validate(evaluacion).model_dump()
     assert salida["detalle"]["estudios"]["aviso"].startswith("Sobrecalificado")
     assert salida["avisos"] == evaluacion["avisos"]
+
+
+
+# La profesión es lo que distingue un ingeniero de sistemas de uno ambiental.
+def test_ingeniero_ambiental_no_cumple_vacante_de_ingenieria_de_sistemas():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Ambiental", "Universitario")]}
+    vacante = {"criterios": {"nivel_educativo_min": "Universitario", "titulos_aceptados": ["Ingeniería de sistemas"],
+                             "acepta_afines": True, "nbc_afines": ["827"]}}
+    resultado = evaluar_postulacion(solicitud, vacante)
+    assert resultado["detalle"]["estudios"]["cumple"] is False
+
+
+def test_vacante_sin_titulos_avisa_que_la_profesion_no_se_evaluo():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Ambiental", "Universitario")]}
+    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Universitario"}})
+    assert "la profesión no se evaluó" in resultado["detalle"]["estudios"]["aviso"]
+
+
+def test_titulo_generico_avisa_que_cualquier_carrera_cumple():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Ambiental", "Universitario")]}
+    resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Universitario", "profesion_keyword": "ingenieria"}})
+    assert "muy general" in resultado["detalle"]["estudios"]["aviso"]

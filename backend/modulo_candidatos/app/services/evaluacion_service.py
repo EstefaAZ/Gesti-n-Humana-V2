@@ -154,6 +154,28 @@ def _formatear_anios_a_texto(valor: float) -> str:
     return f"{_pluralizar(anios, 'año', 'años')} y {_pluralizar(meses, 'mes', 'meses')}"
 
 
+# Palabras que solo dicen el TIPO de carrera, no cuál. Un título aceptado hecho
+# solo de estas ("Ingeniería", "Tecnología en", "Profesional") aceptaría
+# cualquier carrera de ese tipo: un ingeniero ambiental para un cargo de sistemas.
+PALABRAS_TITULO_GENERICAS = {
+    "ingenieria", "ingeniero", "ingeniera", "tecnologia", "tecnologo", "tecnologa", "tecnico", "tecnica",
+    "profesional", "licenciatura", "licenciado", "licenciada", "pregrado", "posgrado", "postgrado",
+    "especializacion", "especialista", "maestria", "magister", "doctorado", "carrera", "titulo", "estudios",
+    "universitario", "universitaria", "afines", "afin",
+}
+_PALABRAS_DE_ENLACE = {"de", "del", "la", "las", "el", "los", "en", "y", "e", "o", "u", "para", "con", "a", "al"}
+
+
+def titulo_es_generico(titulo: str) -> bool:
+    """True si el título no nombra ninguna rama: "Ingeniería", "Tecnología en", "Profesional"."""
+    import re
+    import unicodedata
+
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", titulo or "") if unicodedata.category(c) != "Mn").lower()
+    palabras = [p for p in re.split(r"[^a-z0-9]+", sin_tildes) if p and p not in _PALABRAS_DE_ENLACE]
+    return all(p in PALABRAS_TITULO_GENERICAS for p in palabras)
+
+
 def _titulos_aceptados(criterios: dict) -> list[str]:
     """Títulos que pide la vacante. Las vacantes anteriores al cambio tienen una
     sola palabra clave (profesion_keyword); se lee como un título aceptado."""
@@ -223,6 +245,15 @@ def evaluar_postulacion(solicitud: dict[str, Any], vacante: dict[str, Any]) -> d
     # Títulos aceptados ("logística", "mecánica automotriz"…) y, si la vacante
     # dice "o afines", cualquier título de los mismos núcleos NBC.
     titulos = _titulos_aceptados(criterios)
+    # Vacantes guardadas antes de exigir títulos (o con uno que no nombra la rama):
+    # la profesión no se puede verificar y Gestión Humana debe saberlo.
+    titulos_utiles = [t for t in titulos if not titulo_es_generico(t)]
+    if nivel_min and not titulos:
+        avisos_estudios.append("La vacante no tiene títulos aceptados: la profesión no se evaluó, revísala a mano.")
+    elif titulos and not titulos_utiles:
+        avisos_estudios.append(
+            f'El título aceptado "{titulos[0]}" es muy general: cualquier carrera de ese tipo cumple, revisa la profesión a mano.'
+        )
     if titulos:
         textos = [r.get("titulo") for r in registros if r.get("tipo") == "estudio" and r.get("titulo")]
         if dp.get("profesion"):

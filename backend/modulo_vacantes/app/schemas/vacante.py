@@ -95,10 +95,33 @@ class VacanteBase(BaseModel):
     criterios: CriteriosEvaluacion = Field(default_factory=CriteriosEvaluacion)
 
 
+# Palabras que solo dicen el TIPO de carrera, no cuál. Un título aceptado hecho
+# solo de estas ("Ingeniería", "Tecnología en", "Profesional") aceptaría
+# cualquier carrera de ese tipo: un ingeniero ambiental para un cargo de sistemas.
+PALABRAS_TITULO_GENERICAS = {
+    "ingenieria", "ingeniero", "ingeniera", "tecnologia", "tecnologo", "tecnologa", "tecnico", "tecnica",
+    "profesional", "licenciatura", "licenciado", "licenciada", "pregrado", "posgrado", "postgrado",
+    "especializacion", "especialista", "maestria", "magister", "doctorado", "carrera", "titulo", "estudios",
+    "universitario", "universitaria", "afines", "afin",
+}
+_PALABRAS_DE_ENLACE = {"de", "del", "la", "las", "el", "los", "en", "y", "e", "o", "u", "para", "con", "a", "al"}
+
+
+def titulo_es_generico(titulo: str) -> bool:
+    """True si el título no nombra ninguna rama: "Ingeniería", "Tecnología en", "Profesional"."""
+    import re
+    import unicodedata
+
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", titulo or "") if unicodedata.category(c) != "Mn").lower()
+    palabras = [p for p in re.split(r"[^a-z0-9]+", sin_tildes) if p and p not in _PALABRAS_DE_ENLACE]
+    return all(p in PALABRAS_TITULO_GENERICAS for p in palabras)
+
+
 class _VacanteConRequisitosObligatorios(VacanteBase):
     """
-    Toda vacante exige estudios y experiencia; solo los conocimientos
-    complementarios (idioma, certificaciones, profesión) son opcionales.
+    Toda vacante exige estudios (nivel educativo y títulos aceptados) y
+    experiencia; solo los conocimientos complementarios (idioma y
+    certificaciones) son opcionales.
     Se valida al crear o editar — no en VacanteOut, para que las vacantes
     guardadas antes de esta regla se sigan pudiendo leer.
     """
@@ -108,6 +131,14 @@ class _VacanteConRequisitosObligatorios(VacanteBase):
         c = self.criterios
         if c.nivel_educativo_min not in NIVELES_EDUCATIVOS:
             raise ValueError("Indica el nivel educativo mínimo de la vacante.")
+        if not c.titulos_aceptados:
+            raise ValueError("Indica al menos un título aceptado (la profesión que pide la convocatoria).")
+        genericos = [t for t in c.titulos_aceptados if titulo_es_generico(t)]
+        if genericos:
+            raise ValueError(
+                f'"{genericos[0]}" es muy general y aceptaría cualquier carrera de ese tipo: '
+                'escribe la rama, por ejemplo "Ingeniería de sistemas".'
+            )
         if c.experiencia_min_anios is None or c.experiencia_min_anios < 0:
             raise ValueError("Indica los años mínimos de experiencia (0 si el cargo no exige experiencia).")
         return self

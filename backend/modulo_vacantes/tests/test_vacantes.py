@@ -64,6 +64,7 @@ VACANTE_VALIDA = {
     "criterios": {
         "nivel_educativo_min": "Universitario",
         "graduado_requerido": True,
+        "titulos_aceptados": ["Psicología", "Administración de empresas"],
         "experiencia_min_anios": 2,
     },
 }
@@ -495,3 +496,26 @@ def test_vacante_rechaza_nucleo_afin_que_no_es_codigo():
     criterios = {**VACANTE_VALIDA["criterios"], "acepta_afines": True, "nbc_afines": ["Administración"]}
     r = client.post("/api/v1/vacantes", json={**VACANTE_VALIDA, "criterios": criterios}, headers=HEADERS_GESTOR)
     assert r.status_code == 422
+
+
+
+# La profesión es obligatoria y debe nombrar la rama.
+def test_crear_vacante_sin_titulos_aceptados_es_rechazado():
+    datos = {**VACANTE_VALIDA, "criterios": {**VACANTE_VALIDA["criterios"], "titulos_aceptados": []}}
+    r = client.post("/api/v1/vacantes", json=datos, headers=HEADERS_GESTOR)
+    assert r.status_code == 422
+    assert "título aceptado" in r.text
+
+
+@pytest.mark.parametrize("titulo", ["Ingeniería", "ingeniero", "Tecnología en", "Profesional", "Técnico o tecnólogo"])
+def test_titulo_que_no_nombra_la_rama_es_rechazado(titulo):
+    datos = {**VACANTE_VALIDA, "criterios": {**VACANTE_VALIDA["criterios"], "titulos_aceptados": [titulo]}}
+    r = client.post("/api/v1/vacantes", json=datos, headers=HEADERS_GESTOR)
+    assert r.status_code == 422
+    assert "muy general" in r.text
+
+
+@pytest.mark.parametrize("titulo", ["Ingeniería de sistemas", "Tecnología en gestión logística", "Mecánica automotriz"])
+def test_titulo_con_rama_es_valido(titulo):
+    datos = {**VACANTE_VALIDA, "criterios": {**VACANTE_VALIDA["criterios"], "titulos_aceptados": [titulo]}}
+    assert client.post("/api/v1/vacantes", json=datos, headers=HEADERS_GESTOR).status_code == 201

@@ -4,7 +4,7 @@ import { NIVELES_EDUCATIVOS, NIVELES_IDIOMA, IDIOMAS, TIPOS_VINCULACION, PUBLICO
 import { formatearFecha, formatearMilesCOP } from '../../lib/formato';
 import { FolioNav, DefinicionPaso } from '../../components/folio-nav';
 import { Field } from '../../components/field';
-import { normalizarVacanteParaFormulario } from '../../lib/vacanteDefaults';
+import { normalizarVacanteParaFormulario, tituloEsGenerico } from '../../lib/vacanteDefaults';
 import { SelectConOtro } from '../../components/select-con-otro';
 import { Icon } from '../../shared/icon';
 import { ZonaArchivos, pesoLegible } from '../../components/zona-archivos';
@@ -162,7 +162,7 @@ import { CampoAccesible } from '../../shared/campo-accesible';
               <p class="section-intro">
                 Solo priorizan y advierten a Gestión Humana; nunca bloquean la solicitud del aspirante. Todos son
                 <strong>mínimos</strong>: un nivel superior al pedido también cumple. El nivel educativo y la experiencia son
-                obligatorios; los títulos aceptados y los conocimientos complementarios son opcionales.
+                obligatorios, igual que los títulos aceptados (la profesión); los conocimientos complementarios son opcionales.
               </p>
               <h4 class="vf-grupo">Estudios</h4>
               <div class="field-grid">
@@ -182,8 +182,9 @@ import { CampoAccesible } from '../../shared/campo-accesible';
                 </app-field>
               </div>
 
-              <div class="field vf-titulos" [class.is-invalid]="!!errors().nbcAfines">
-                <label>Títulos aceptados <span class="hint">(como aparecen en la convocatoria, hasta {{ maxTitulos }}; opcional)</span></label>
+              <div class="field vf-titulos" [class.is-invalid]="!!errors().nbcAfines || !!errors().titulosAceptados">
+                <label>Títulos aceptados * <span class="hint">(como aparecen en la convocatoria, hasta {{ maxTitulos }})</span></label>
+                <span class="hint">Escribe la rama, no solo el tipo de carrera: "Ingeniería de sistemas", no "Ingeniería".</span>
                 <div class="ps-certificaciones">
                   @for (t of titulos(); track $index; let i = $index) {
                     <div class="ps-certificacion">
@@ -235,6 +236,9 @@ import { CampoAccesible } from '../../shared/campo-accesible';
                       }
                     </div>
                   }
+                }
+                @if (errors().titulosAceptados) {
+                  <span class="field-error">{{ errors().titulosAceptados }}</span>
                 }
                 @if (errors().nbcAfines) {
                   <span class="field-error">{{ errors().nbcAfines }}</span>
@@ -465,7 +469,14 @@ export class VacanteForm implements OnInit {
       if (!String(v.cargo || '').trim()) errores['cargo'] = 'Este campo es obligatorio.';
     }
     if (paso === 'CRIT') {
-      if (v.criterios.aceptaAfines && this.titulos().some((t) => t.trim()) && this.nbcAfines().length === 0) {
+      const titulos = this.titulos().map((t) => t.trim()).filter(Boolean);
+      const generico = titulos.find((t) => tituloEsGenerico(t));
+      if (titulos.length === 0) {
+        errores['titulosAceptados'] = 'Agrega al menos un título aceptado (la profesión que pide la convocatoria).';
+      } else if (generico) {
+        errores['titulosAceptados'] = `"${generico}" es muy general y aceptaría cualquier carrera de ese tipo: escribe la rama, por ejemplo "Ingeniería de sistemas".`;
+      }
+      if (!errores['titulosAceptados'] && v.criterios.aceptaAfines && titulos.length > 0 && this.nbcAfines().length === 0) {
         errores['nbcAfines'] = 'Agrega al menos un núcleo afín, o desmarca "o afines".';
       }
       if (!v.criterios.nivelEducativoMin) errores['nivelEducativoMin'] = 'Indica el nivel educativo mínimo.';
@@ -486,7 +497,8 @@ export class VacanteForm implements OnInit {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  protected onSiguiente(): void {
+  protected async onSiguiente(): Promise<void> {
+    await this.esperarSugerencias();
     const errores = this.erroresDe(this.pasoActual());
     this.errors.set(errores);
     if (Object.keys(errores).length > 0) return;
@@ -594,15 +606,27 @@ export class VacanteForm implements OnInit {
   }
 
   /** Agrega los núcleos del título escrito; los que Gestión Humana quite se pueden volver a agregar a mano. */
-  protected async sugerirNucleos(titulo: string): Promise<void> {
-    if (!this.v().criterios.aceptaAfines || !titulo.trim()) return;
-    try {
-      const codigos = await catalogosApi.clasificarTitulo(titulo.trim(), this.auth.token());
-      const nuevos = codigos.filter((c) => !this.nbcAfines().includes(c));
-      if (nuevos.length) this.setCriterio({ nbcAfines: [...this.nbcAfines(), ...nuevos] });
-    } catch {
-      // Sin sugerencia: se pueden agregar a mano.
-    }
+  protected sugerirNucleos(titulo: string): Promise<void> {
+    if (!this.v().criterios.aceptaAfines || !titulo.trim()) return Promise.resolve();
+    const tarea = (async () => {
+      try {
+        const codigos = await catalogosApi.clasificarTitulo(titulo.trim(), this.auth.token());
+        const nuevos = codigos.filter((c) => !this.nbcAfines().includes(c));
+        if (nuevos.length) this.setCriterio({ nbcAfines: [...this.nbcAfines(), ...nuevos] });
+      } catch {
+        // Sin sugerencia: se pueden agregar a mano.
+      }
+    })();
+    // "Siguiente" y "Guardar" esperan las sugerencias en curso antes de validar.
+    this.sugerenciasPendientes.add(tarea);
+    tarea.finally(() => this.sugerenciasPendientes.delete(tarea));
+    return tarea;
+  }
+
+  private readonly sugerenciasPendientes = new Set<Promise<void>>();
+
+  private async esperarSugerencias(): Promise<void> {
+    await Promise.all([...this.sugerenciasPendientes]);
   }
 
   protected agregarNucleo(select: HTMLSelectElement): void {
@@ -650,6 +674,7 @@ export class VacanteForm implements OnInit {
   }
 
   protected async handleGuardar(): Promise<void> {
+    await this.esperarSugerencias();
     const v = this.v();
     // Desde cualquier paso (al editar) se valida lo obligatorio y se lleva al paso con el error.
     for (const paso of PASOS) {
