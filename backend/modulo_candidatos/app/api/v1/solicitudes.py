@@ -342,6 +342,31 @@ def retirar_mi_postulacion(
     return actualizada
 
 
+def _datos_para_pdf(db: Session, solicitud) -> dict:
+    """
+    El PDF muestra los datos ACTUALES del perfil del candidato (datos personales,
+    estudios, experiencia y conflicto de interés), no los que tenía al postularse:
+    si actualiza su perfil, el PDF de sus postulaciones lo refleja. De la
+    postulación se conservan el radicado, la fecha, el proceso y la autorización
+    firmada. Si la postulación fue anonimizada o el perfil ya no existe, se usan
+    los datos guardados en la postulación.
+    """
+    from app.services import perfil_candidato_service
+
+    datos = _solicitud_a_dict(solicitud)
+    if solicitud.anonimizada:
+        return datos
+    perfil = perfil_candidato_service.obtener_perfil(db, solicitud.usuario_id)
+    if not perfil or not perfil.datos_personales:
+        return datos
+    # Se combina para conservar llaves propias de la postulación (p. ej. el proceso).
+    datos["datos_personales"] = {**(solicitud.datos_personales or {}), **perfil.datos_personales}
+    datos["registros_ii"] = perfil.registros_ii or []
+    datos["experiencia"] = perfil.experiencia or []
+    datos["conflicto"] = perfil.conflicto or {}
+    return datos
+
+
 @router.get("/{radicado}/pdf")
 def descargar_pdf(
     radicado: str,
@@ -353,10 +378,11 @@ def descargar_pdf(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Solicitud no encontrada.")
     _verificar_acceso(solicitud, usuario)
 
-    pdf_bytes = generar_pdf_solicitud(_solicitud_a_dict(solicitud))
+    datos_pdf = _datos_para_pdf(db, solicitud)
+    pdf_bytes = generar_pdf_solicitud(datos_pdf)
     # "ID del proceso - Nombre candidato.pdf"; si falta alguno de los dos, se usa el radicado.
     proceso = solicitud.vacante_proceso_no or (solicitud.datos_personales or {}).get("proceso")
-    nombre = (solicitud.datos_personales or {}).get("nombreCompleto")
+    nombre = (datos_pdf.get("datos_personales") or {}).get("nombreCompleto")
     nombre_pdf = f"{proceso} - {nombre}.pdf" if proceso and nombre else f"{radicado}.pdf"
     return Response(
         content=pdf_bytes,

@@ -542,3 +542,23 @@ def test_guardar_borrador_sobre_un_perfil_ya_completado_no_lo_desmarca():
 def test_borrador_requiere_rol_candidato():
     r = client.put("/api/v1/perfiles/me/borrador", json={}, headers=HEADERS_GESTOR)
     assert r.status_code == 403
+
+
+
+def test_pdf_de_la_postulacion_usa_los_datos_actuales_del_perfil(monkeypatch):
+    from app.api.v1 import solicitudes as api_solicitudes
+
+    client.put("/api/v1/perfiles/me", json=PERFIL_VALIDO, headers=HEADERS_CANDIDATO)
+    radicado = client.post("/api/v1/solicitudes/inscribirme", json={"vacante_id": "vac-1"}, headers=HEADERS_CANDIDATO).json()["radicado"]
+
+    # Después de postularse, actualiza su perfil: ahora tiene licencia.
+    perfil = {**PERFIL_VALIDO, "datos_personales": {**PERFIL_VALIDO["datos_personales"], "licencia": "si", "licenciaClases": ["A2", "B1"]}}
+    client.put("/api/v1/perfiles/me", json=perfil, headers=HEADERS_CANDIDATO)
+
+    usado = {}
+    monkeypatch.setattr(api_solicitudes, "generar_pdf_solicitud", lambda d: usado.update(d) or b"%PDF-1.4")
+    r = client.get(f"/api/v1/solicitudes/{radicado}/pdf", headers=HEADERS_CANDIDATO)
+    assert r.status_code == 200
+    assert usado["datos_personales"]["licencia"] == "si"
+    assert usado["datos_personales"]["licenciaClases"] == ["A2", "B1"]
+    assert usado["radicado"] == radicado  # lo propio de la postulación se conserva
