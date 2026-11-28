@@ -83,23 +83,33 @@ import { hoyISO } from '../../lib/wizard';
           <fieldset class="field field--span2 lic-categorias" [class.is-invalid]="!!errors().licenciaClases">
             <legend>Categorías de su licencia *</legend>
             <span class="hint">Marque todas las que aparecen en su licencia.</span>
-            <div class="lic-categorias__lista">
-              @for (c of categoriasLicencia; track c.clase) {
-                <label class="lic-categoria">
-                  <input type="checkbox" [checked]="categorias().includes(c.clase)" (change)="alternarCategoria(c.clase, $any($event.target).checked)" />
-                  <span class="lic-categoria__codigo">{{ c.clase }}</span>
-                  <span class="lic-categoria__texto">{{ c.descripcion }}</span>
-                </label>
+            <!-- Un botón por categoría, separados por tipo (A motos, B particulares, C servicio público). -->
+            <div class="lic-codigos">
+              @for (c of categoriasLicencia; track c.clase; let i = $index) {
+                @if (i > 0 && c.clase[0] !== categoriasLicencia[i - 1].clase[0]) {
+                  <span class="lic-codigos__separador" aria-hidden="true"></span>
+                }
+                <button
+                  type="button"
+                  class="lic-codigo"
+                  [attr.aria-pressed]="categorias().includes(c.clase)"
+                  [attr.aria-label]="c.clase + ': ' + c.descripcion"
+                  [title]="c.descripcion"
+                  (click)="alternarCategoria(c.clase, !categorias().includes(c.clase))"
+                >{{ c.clase }}</button>
               }
               <!-- Clases guardadas antes que no son de la lista oficial: se conservan y se pueden desmarcar. -->
               @for (otra of categoriasFueraDeLista(); track otra) {
-                <label class="lic-categoria">
-                  <input type="checkbox" checked (change)="alternarCategoria(otra, $any($event.target).checked)" />
-                  <span class="lic-categoria__codigo">{{ otra }}</span>
-                  <span class="lic-categoria__texto">Registrada antes</span>
-                </label>
+                <button type="button" class="lic-codigo" aria-pressed="true" [attr.aria-label]="otra + ': registrada antes'" title="Registrada antes" (click)="alternarCategoria(otra, false)">{{ otra }}</button>
               }
             </div>
+            <p class="lic-resumen" aria-live="polite">
+              @for (m of categoriasMarcadas(); track m.clase; let ultima = $last) {
+                <strong>{{ m.clase }}</strong> {{ m.descripcion }}@if (!ultima) { · }
+              } @empty {
+                Ninguna categoría marcada.
+              }
+            </p>
             @if (errors().licenciaClases) {
               <span class="field-error">{{ errors().licenciaClases }}</span>
             }
@@ -188,6 +198,15 @@ export class HojaI {
 
   protected categorias(): string[] {
     return categoriasLicenciaDe(this.datos());
+  }
+
+  /** Las marcadas con su descripción, en el orden oficial (para el texto bajo los botones). */
+  protected categoriasMarcadas(): { clase: string; descripcion: string }[] {
+    const marcadas = this.categorias();
+    return [
+      ...CATEGORIAS_LICENCIA.filter((c) => marcadas.includes(c.clase)),
+      ...this.categoriasFueraDeLista().map((clase) => ({ clase, descripcion: 'registrada antes' })),
+    ];
   }
 
   protected categoriasFueraDeLista(): string[] {
