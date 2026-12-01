@@ -1212,6 +1212,15 @@ button.vac-status-pill { display: inline-flex; align-items: center; gap: 4px; }
 /* "Cambiar estado": el mismo campo desplegable de los formularios (.formulario-app). */
 .pd-bloque.formulario-app select { width: 100%; }
 .pd-bloque.formulario-app .field { gap: 6px; }
+/* Versión compacta: el panel usa textos de 12–13px y el campo de formulario
+   (16px, 10px de relleno) se veía desproporcionado. */
+.pd-bloque.formulario-app select {
+  font-size: 13.5px;
+  padding: 6px 32px 6px 10px;
+  border-radius: 8px;
+  background-position: right 8px center;
+  background-size: 16px;
+}
 
 .pd-confirmar { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #FAFCFA; border: 1px dashed var(--color-border-strong); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pd-confirmar p { margin: 0; font-size: 13px; color: var(--color-text); line-height: 1.45; }
@@ -1248,6 +1257,8 @@ button.vac-status-pill { display: inline-flex; align-items: center; gap: 4px; }
   .pd-cuerpo { padding: 12px 12px 24px; }
   .pd-bloque { padding: 14px; }
   .pd-datos { grid-template-columns: 1fr; }
+  /* En el celular, 16px evita que iOS haga zoom al tocar el campo. */
+  .pd-bloque.formulario-app select { font-size: 16px; }
 }
 
 /* ==========================================================================
