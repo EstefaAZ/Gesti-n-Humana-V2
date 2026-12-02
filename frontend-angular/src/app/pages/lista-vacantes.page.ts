@@ -58,7 +58,10 @@ function avisoCierre(v: any): string | null {
           <div class="ps-tarjeta cand-vacio">
             <span class="cand-vacio__icono" aria-hidden="true"><app-icon name="briefcase" [size]="22" [strokeWidth]="1.8" /></span>
             <p class="cand-vacio__titulo">No hay convocatorias abiertas en este momento</p>
-            <p class="cand-vacio__texto">Cuando Gestión Humana publique una nueva vacante aparecerá aquí. Mientras tanto, mantén tu perfil al día para postularte con un solo clic.</p>
+            <p class="cand-vacio__texto cand-vacio__texto--dos-lineas">
+              <span>Cuando Gestión Humana publique una nueva vacante aparecerá aquí.</span>
+              <span>Mientras tanto, mantén tu perfil al día para postularte con un solo clic.</span>
+            </p>
             @if (esCandidato()) {
               <a routerLink="/perfil" class="btn btn-secondary btn-sm">Revisar mi perfil</a>
             }
