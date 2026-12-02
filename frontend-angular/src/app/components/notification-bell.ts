@@ -2,13 +2,22 @@ import { Component, ElementRef, HostListener, OnDestroy, OnInit, inject, signal,
 import { Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import * as notificacionesApi from '../lib/api/notificacionesApi';
+import { Icon } from '../shared/icon';
 
+/** Ícono (del set de app-icon) por tipo de notificación; antes eran emojis. */
 export const ICONO_POR_TIPO: Record<string, string> = {
-  cuenta_desactivada: '🔒',
-  cuenta_reactivada: '🔓',
-  solicitud_creada: '📩',
-  estado_cambiado: '🔔',
-  nueva_postulacion: '🧑‍💼',
+  solicitud_creada: 'documento',
+  estado_cambiado: 'bell',
+  certificados_solicitados: 'subir',
+  certificados_adjuntados: 'check',
+  plazo_certificados_ampliado: 'calendario',
+  postulacion_retirada: 'cerrar',
+  solicitud_retirada: 'cerrar',
+  solicitud_eliminada: 'papelera',
+  nueva_postulacion: 'users',
+  cuenta_desactivada: 'lock',
+  cuenta_reactivada: 'check',
+  cuenta_eliminada: 'papelera',
 };
 
 export function tiempoRelativo(fechaISO: string | null | undefined): string {
@@ -23,6 +32,7 @@ export function tiempoRelativo(fechaISO: string | null | undefined): string {
 
 @Component({
   selector: 'app-notification-bell',
+  imports: [Icon],
   host: { style: 'display: contents' },
   template: `
     @if (auth.autenticado()) {
@@ -34,7 +44,7 @@ export function tiempoRelativo(fechaISO: string | null | undefined): string {
           [attr.aria-label]="conteo() > 0 ? 'Notificaciones, ' + (conteo() > 9 ? '9+' : conteo()) + ' sin leer' : 'Notificaciones'"
           [attr.aria-expanded]="abierto()"
         >
-          <span aria-hidden="true">🔔</span>
+          <app-icon name="bell" [size]="22" [strokeWidth]="1.8" />
           @if (conteo() > 0) {
             <span class="notif-bell__badge" aria-hidden="true">{{ conteo() > 9 ? '9+' : conteo() }}</span>
           }
@@ -58,7 +68,7 @@ export function tiempoRelativo(fechaISO: string | null | undefined): string {
                 @for (n of recientes(); track n.servicio + '-' + n.id) {
                   <li>
                     <button type="button" class="notif-bell__item" [class.is-unread]="!n.leida" (click)="abrirNotificacion(n)">
-                      <span class="notif-bell__icono" aria-hidden="true">{{ iconos[n.tipo] || '🔔' }}</span>
+                      <span class="notif-bell__icono" aria-hidden="true"><app-icon [name]="iconos[n.tipo] || 'bell'" [size]="16" [strokeWidth]="1.9" /></span>
                       <span>
                         <span class="notif-bell__titulo" style="display: block">
                           @if (!n.leida) {

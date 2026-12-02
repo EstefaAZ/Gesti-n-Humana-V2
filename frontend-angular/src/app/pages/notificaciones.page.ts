@@ -1,19 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { DocHeader } from '../components/doc-header';
-import { tiempoRelativo } from '../components/notification-bell';
+import { ICONO_POR_TIPO, tiempoRelativo } from '../components/notification-bell';
 import { Icon } from '../shared/icon';
 import { AuthService } from '../core/auth.service';
 import * as notificacionesApi from '../lib/api/notificacionesApi';
 
-/** Ícono (del set de la app) por tipo de notificación; antes eran emojis. */
-const ICONO_NOTIFICACION: Record<string, string> = {
-  solicitud_creada: 'documento',
-  estado_cambiado: 'bell',
-  cuenta_desactivada: 'lock',
-  cuenta_reactivada: 'check',
-  nueva_postulacion: 'users',
-};
 
 function fechaCompleta(fechaISO: string | null | undefined): string {
   if (!fechaISO) return '';
@@ -149,7 +141,7 @@ export class NotificacionesPage {
   }
 
   protected icono(tipo: string): string {
-    return ICONO_NOTIFICACION[tipo] || 'bell';
+    return ICONO_POR_TIPO[tipo] || 'bell';
   }
 
   private async marcarLeida(n: any): Promise<void> {
