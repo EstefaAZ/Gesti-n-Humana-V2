@@ -630,3 +630,84 @@ def test_titulo_generico_avisa_que_cualquier_carrera_cumple():
     solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Ambiental", "Universitario")]}
     resultado = evaluar_postulacion(solicitud, {"criterios": {"nivel_educativo_min": "Universitario", "profesion_keyword": "ingenieria"}})
     assert "muy general" in resultado["detalle"]["estudios"]["aviso"]
+
+
+# Si la vacante exige graduado, el título solo cuenta del estudio que terminó:
+# graduado de una carrera + otra a medias no debe sumar nivel de una y título de la otra.
+_VACANTE_SISTEMAS_GRADUADO = {"criterios": {
+    "nivel_educativo_min": "Universitario", "graduado_requerido": True,
+    "titulos_aceptados": ["Ingeniería de sistemas"], "acepta_afines": True, "nbc_afines": ["827"],
+}}
+
+
+def test_titulo_pedido_sin_graduar_no_cumple_aunque_este_graduado_de_otra_carrera():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [
+        _estudio("Ingeniería Ambiental", "Universitario"),
+        _estudio("Ingeniería de Sistemas", "Universitario", graduado="no"),
+    ]}
+    estudios = evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]
+    assert estudios["cumple"] is False
+    assert 'Registra "Ingeniería de Sistemas", pero no está graduado' in estudios["motivo"]
+
+
+def test_titulo_afin_sin_graduar_no_muestra_aviso_de_afin():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería de Software", "Universitario", graduado="no")]}
+    estudios = evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]
+    assert estudios["cumple"] is False
+    assert estudios["aviso"] is None
+    assert 'Registra "Ingeniería de Software" (Universitario), pero no está graduado' in estudios["motivo"]
+
+
+def test_profesion_de_la_carrera_sin_graduar_no_cuenta():
+    solicitud = {**SOLICITUD_BASE,
+                 "datos_personales": {**SOLICITUD_BASE["datos_personales"], "profesion": "Ingeniero de Sistemas"},
+                 "registros_ii": [_estudio("Ingeniería Ambiental", "Universitario"),
+                                  _estudio("Ingeniería de Sistemas", "Universitario", graduado="no")]}
+    assert evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]["cumple"] is False
+
+
+def test_profesion_declarada_cuenta_si_no_es_una_carrera_sin_graduar():
+    # Registró solo la especialización, pero su profesión es la pedida.
+    solicitud = {**SOLICITUD_BASE,
+                 "datos_personales": {**SOLICITUD_BASE["datos_personales"], "profesion": "Ingeniera de Sistemas"},
+                 "registros_ii": [_estudio("Especialización en Analítica de Datos", "Postgrado")]}
+    assert evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]["cumple"] is True
+
+
+def test_sin_exigir_graduado_el_titulo_en_curso_cumple():
+    vacante = {"criterios": {**_VACANTE_SISTEMAS_GRADUADO["criterios"], "graduado_requerido": False}}
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería de Sistemas", "Universitario", graduado="no")]}
+    assert evaluar_postulacion(solicitud, vacante)["detalle"]["estudios"]["cumple"] is True
+
+
+def test_mismo_titulo_graduado_y_otro_registro_sin_graduar_cumple():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [
+        _estudio("Ingeniería de Sistemas", "Universitario"),
+        _estudio("Ingeniería de Sistemas", "Universitario", graduado="no"),
+    ]}
+    assert evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]["cumple"] is True
+
+
+# Tiene el nivel pedido, pero sin graduarse: el motivo lo dice así,
+# no "no registra nivel educativo".
+def test_nivel_sin_graduar_dice_que_registra_el_nivel_pero_no_esta_graduado():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería Civil", "Universitario", graduado="no")]}
+    vacante = {"criterios": {"nivel_educativo_min": "Universitario", "graduado_requerido": True,
+                             "titulos_aceptados": ["Derecho"]}}
+    motivo = evaluar_postulacion(solicitud, vacante)["detalle"]["estudios"]["motivo"]
+    assert "Registra nivel Universitario, pero no está graduado" in motivo
+    assert "No registra nivel" not in motivo
+
+
+def test_mismo_estudio_sin_graduar_da_un_solo_motivo():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Ingeniería de Software", "Universitario", graduado="no")]}
+    estudios = evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]
+    assert estudios["motivo"] == (
+        'Registra "Ingeniería de Software" (Universitario), pero no está graduado y la vacante exige graduación.'
+    )
+
+
+def test_sin_el_nivel_ni_siquiera_en_curso_sigue_diciendo_no_registra():
+    solicitud = {**SOLICITUD_BASE, "registros_ii": [_estudio("Tecnología en Sistemas", "Tecnólogo")]}
+    motivo = evaluar_postulacion(solicitud, _VACANTE_SISTEMAS_GRADUADO)["detalle"]["estudios"]["motivo"]
+    assert 'No registra nivel educativo "Universitario" o superior' in motivo

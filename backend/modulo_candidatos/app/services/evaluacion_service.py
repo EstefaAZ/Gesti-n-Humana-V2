@@ -222,17 +222,30 @@ def evaluar_postulacion(solicitud: dict[str, Any], vacante: dict[str, Any]) -> d
     motivos_estudios: list[str] = []
     avisos_estudios: list[str] = []
     nivel_min = criterios.get("nivel_educativo_min")
+    nivel_pedido = _nivel_educativo_ordinal(nivel_min) if nivel_min else 0
+    # Motivo de nivel que falla SOLO por no estar graduado: si el título pedido
+    # está en ese mismo estudio sin terminar, se reemplaza por un único motivo.
+    motivo_nivel_sin_grado = None
     if nivel_min:
         graduado_requerido = criterios.get("graduado_requerido", True)
         max_nivel = 0
+        max_nivel_sin_grado = 0
         for r in registros:
             if r.get("tipo") == "estudio":
                 graduado_ok = (not graduado_requerido) or r.get("graduado") == "si"
                 nivel = _nivel_educativo_ordinal(r.get("nivelEducativo"))
                 if graduado_ok and nivel > max_nivel:
                     max_nivel = nivel
-        nivel_pedido = _nivel_educativo_ordinal(nivel_min)
-        if max_nivel < nivel_pedido:
+                elif not graduado_ok and nivel > max_nivel_sin_grado:
+                    max_nivel_sin_grado = nivel
+        if max_nivel < nivel_pedido and max_nivel_sin_grado >= nivel_pedido:
+            # Tiene el nivel, pero sin graduarse: decirlo así, no "no registra nivel".
+            motivo_nivel_sin_grado = (
+                f"Registra nivel {_NOMBRE_NIVEL_EDUCATIVO[max_nivel_sin_grado]}, "
+                "pero no está graduado y la vacante exige graduación."
+            )
+            motivos_estudios.append(motivo_nivel_sin_grado)
+        elif max_nivel < nivel_pedido:
             sufijo = " con graduación confirmada" if graduado_requerido else ""
             motivos_estudios.append(f'No registra nivel educativo "{nivel_min}" o superior{sufijo}.')
         elif max_nivel > nivel_pedido:
@@ -255,9 +268,23 @@ def evaluar_postulacion(solicitud: dict[str, Any], vacante: dict[str, Any]) -> d
             f'El título aceptado "{titulos[0]}" es muy general: cualquier carrera de ese tipo cumple, revisa la profesión a mano.'
         )
     if titulos:
-        textos = [r.get("titulo") for r in registros if r.get("tipo") == "estudio" and r.get("titulo")]
-        if dp.get("profesion"):
-            textos.append(dp.get("profesion"))
+        # Si la vacante exige graduado, un título solo cuenta si el candidato se
+        # graduó de ESE estudio: si no, alguien graduado de otra carrera cumpliría
+        # el nivel con esa y el título con la que dejó a medias.
+        # (Como en el nivel: la graduación solo se exige si la vacante pide un nivel;
+        # las vacantes viejas con solo profesion_keyword no la evaluaban.)
+        graduado_requerido = bool(nivel_min) and criterios.get("graduado_requerido", True)
+        estudios =[r for r in registros if r.get("tipo") == "estudio" and r.get("titulo")]
+        cuenta = [(not graduado_requerido) or r.get("graduado") == "si" for r in estudios]
+        textos = [r.get("titulo") for r, ok in zip(estudios, cuenta) if ok]
+        sin_graduar = [r.get("titulo") for r, ok in zip(estudios, cuenta) if not ok]
+        # La profesión de la Hoja I es texto libre: cuenta, salvo que sea la misma
+        # carrera que el candidato declaró sin graduarse.
+        profesion = dp.get("profesion")
+        if profesion and not any(
+            _texto_incluye_keyword(t, profesion) or _texto_incluye_keyword(profesion, t) for t in sin_graduar
+        ):
+            textos.append(profesion)
         exacto = any(_texto_incluye_keyword(t, kw) for t in textos for kw in titulos)
         nbc_afines = [str(c) for c in (criterios.get("nbc_afines") or [])] if criterios.get("acepta_afines") else []
         afin = None if exacto else _titulo_afin(textos, nbc_afines)
@@ -265,10 +292,30 @@ def evaluar_postulacion(solicitud: dict[str, Any], vacante: dict[str, Any]) -> d
             texto, codigo = afin
             avisos_estudios.append(f'Título afín: "{texto}" ({nbc_catalogo.nombre_nucleo(codigo)}).')
         elif not exacto:
-            lista = ", ".join(titulos)
-            motivo = f"Ningún título registrado corresponde a: {lista}" + (" ni a sus afines" if nbc_afines else "") + "."
-            if nbc_afines and textos and not any(nbc_catalogo.clasificar_titulo(t) for t in textos):
-                motivo += " No se reconoció el área de sus títulos: revisar a mano."
+            # ¿El título pedido (o uno afín) está, pero sin graduarse?
+            pendiente = next((t for t in sin_graduar if any(_texto_incluye_keyword(t, kw) for kw in titulos)), None)
+            if pendiente is None:
+                afin_pendiente = _titulo_afin(sin_graduar, nbc_afines)
+                pendiente = afin_pendiente[0] if afin_pendiente else None
+            if pendiente:
+                nivel_pendiente = max(
+                    (_nivel_educativo_ordinal(r.get("nivelEducativo")) for r in estudios if r.get("titulo") == pendiente),
+                    default=0,
+                )
+                motivo = f'Registra "{pendiente}", pero no está graduado y la vacante exige graduación.'
+                if motivo_nivel_sin_grado and nivel_pendiente >= nivel_pedido:
+                    # El mismo estudio sin terminar explica el nivel y el título: un solo motivo.
+                    motivos_estudios.remove(motivo_nivel_sin_grado)
+                    motivo = (
+                        f'Registra "{pendiente}" ({_NOMBRE_NIVEL_EDUCATIVO[nivel_pendiente]}), '
+                        "pero no está graduado y la vacante exige graduación."
+                    )
+            else:
+                lista = ", ".join(titulos)
+                motivo = f"Ningún título registrado corresponde a: {lista}" + (" ni a sus afines" if nbc_afines else "") + "."
+                todos = textos + sin_graduar
+                if nbc_afines and todos and not any(nbc_catalogo.clasificar_titulo(t) for t in todos):
+                    motivo += " No se reconoció el área de sus títulos: revisar a mano."
             motivos_estudios.append(motivo)
 
     if nivel_min or titulos:
